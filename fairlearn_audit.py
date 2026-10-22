@@ -13,9 +13,9 @@ plt.rcParams["axes.unicode_minus"] = False
 
 
 # 加载本项目保存文件
-y_cls_test = joblib.load("y_cls_test.pkl")
-y_cls_pred_lr = joblib.load("y_cls_pred_lr.pkl")
-sens_test = joblib.load("sens_test.pkl")
+y_cls_test = joblib.load("models/y_cls_test.pkl")
+y_cls_pred_lr = joblib.load("models/y_cls_pred_lr.pkl")
+sens_test = joblib.load("models/sens_test.pkl")
 sensitive_features = sens_test["Gender"]
 
 def count_samples(y_true, y_pred):
@@ -61,14 +61,14 @@ fig1, ax1 = plt.subplots(figsize=(11,6))
 mf.by_group[ratio_cols].plot(ax=ax1, kind="bar", title="逻辑回归-按性别分组公平比例指标")
 ax1.set_ylim(0,1.05)
 plt.tight_layout()
-plt.savefig("fairness_lr_ratio.png")
-print("比例指标图已保存 fairness_lr_ratio.png")
+plt.savefig("photos/fairness_lr_ratio.png")
+print("比例指标图已保存 photos/fairness_lr_ratio.png")
 
 fig2, ax2 = plt.subplots(figsize=(11,6))
 mf.by_group[count_cols].plot(ax=ax2, kind="bar", title="逻辑回归-按性别分组样本数量统计")
 plt.tight_layout()
-plt.savefig("fairness_lr_count.png")
-print("样本数量图已保存 fairness_lr_count.png")
+plt.savefig("photos/fairness_lr_count.png")
+print("样本数量图已保存 photos/fairness_lr_count.png")
 
 
 # 公平性指标
@@ -162,8 +162,8 @@ axes_cross[1].tick_params(axis="x", rotation=30)
 
 plt.suptitle("性别 × 年龄段 交叉公平性分析（基线模型，测试集）", fontsize=13)
 plt.tight_layout()
-plt.savefig("fairness_cross_gender_age.png", dpi=150)
-print("交叉分析图已保存 fairness_cross_gender_age.png")
+plt.savefig("photos/fairness_cross_gender_age.png", dpi=150)
+print("交叉分析图已保存 photos/fairness_cross_gender_age.png")
 
 
 # 交叉分析样本量可视化
@@ -173,5 +173,5 @@ ax_cross_count.set_title("性别 × 年龄段 各交叉组样本量（测试集�
 ax_cross_count.set_ylabel("样本量")
 ax_cross_count.tick_params(axis="x", rotation=30)
 plt.tight_layout()
-plt.savefig("fairness_cross_sample_count.png", dpi=150)
-print("交叉分析样本量图已保存 fairness_cross_sample_count.png")
+plt.savefig("photos/fairness_cross_sample_count.png", dpi=150)
+print("交叉分析样本量图已保存 photos/fairness_cross_sample_count.png")

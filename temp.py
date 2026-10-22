@@ -10,7 +10,7 @@ from sklearn.metrics import (accuracy_score, precision_score, recall_score, f1_s
 import sys
 sys.stdout.reconfigure(encoding='utf-8')
 # ================== 读取数据 ==================
-df = pd.read_csv("fast_food_health_cleaned.csv")
+df = pd.read_csv("dataset/fast_food_health_cleaned.csv")
 
 TARGET_CLS = "Digestive_Issues"
 TARGET_REG = "Overall_Health_Score"

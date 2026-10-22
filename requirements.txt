@@ -1,6 +1,0 @@
-streamlit
-streamlit-webrtc
-pandas
-scikit-learn
-joblib
-opencv-python

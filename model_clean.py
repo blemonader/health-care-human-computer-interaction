@@ -1,7 +1,7 @@
 import pandas as pd
 import numpy as np
 
-df = pd.read_csv("fast_food_consumption_health_impact_dataset.csv")
+df = pd.read_csv("dataset/fast_food_consumption_health_impact_dataset.csv")
 df = df[df["Gender"].isin(["Male", "Female"])].copy()
 np.random.seed(42)
 
@@ -42,7 +42,7 @@ df["Digestive_Issues"] = np.where(labels == 1, "Yes", "No")
 
 # 保存
 df.drop(columns=["Digestive_Issues_num"], errors="ignore").to_csv(
-    "fast_food_health_cleaned.csv", index=False
+    "dataset/fast_food_health_cleaned.csv", index=False
 )
 
 # ================== 检查 ==================

@@ -21,9 +21,9 @@ TARGET_CLS_COL = "Digestive_Issues"
 TARGET_REG_COL = "Overall_Health_Score"
 # 敏感属性
 SENS_COLS = ["Gender", "Age"]
-MODEL_LR_SAVE_PATH = "lr_cls_model.pkl"
-MODEL_RF_SAVE_PATH = "rf_cls_model.pkl"
-MODEL_REG_SAVE_PATH = "reg_model.pkl"
+MODEL_LR_SAVE_PATH = "models/lr_cls_model.pkl"
+MODEL_RF_SAVE_PATH = "models/rf_cls_model.pkl"
+MODEL_REG_SAVE_PATH = "models/reg_model.pkl"
 
 df = pd.read_csv(CSV_FILE_NAME)
 
@@ -121,21 +121,21 @@ print(f"Test RMSE: {test_rmse:.3f}")
 joblib.dump(model_lr, MODEL_LR_SAVE_PATH)
 joblib.dump(model_rf, MODEL_RF_SAVE_PATH)
 joblib.dump(model_reg, MODEL_REG_SAVE_PATH)
-joblib.dump(scaler, "scaler.pkl")
-joblib.dump(X_test, "X_test.pkl")
-joblib.dump(y_cls_test, "y_cls_test.pkl")
-joblib.dump(y_reg_test, "y_reg_test.pkl")
-joblib.dump(y_cls_test_pred_lr, "y_cls_pred_lr.pkl")
-joblib.dump(y_cls_test_pred_rf, "y_cls_pred_rf.pkl")
-joblib.dump(y_reg_test_pred, "y_reg_pred.pkl")
-joblib.dump(sens_test, "sens_test.pkl")
-joblib.dump(X_train_scaled, "X_train_scaled.pkl")
-joblib.dump(X_val_scaled, "X_val_scaled.pkl")
-joblib.dump(X_test_scaled, "X_test_scaled.pkl")
-joblib.dump(y_cls_train, "y_cls_train.pkl")
-joblib.dump(y_cls_val, "y_cls_val.pkl")
-joblib.dump(sens_train, "sens_train.pkl")
-joblib.dump(sens_val, "sens_val.pkl")
+joblib.dump(scaler, "models/scaler.pkl")
+joblib.dump(X_test, "models/X_test.pkl")
+joblib.dump(y_cls_test, "models/y_cls_test.pkl")
+joblib.dump(y_reg_test, "models/y_reg_test.pkl")
+joblib.dump(y_cls_test_pred_lr, "models/y_cls_pred_lr.pkl")
+joblib.dump(y_cls_test_pred_rf, "models/y_cls_pred_rf.pkl")
+joblib.dump(y_reg_test_pred, "models/y_reg_pred.pkl")
+joblib.dump(sens_test, "models/sens_test.pkl")
+joblib.dump(X_train_scaled, "models/X_train_scaled.pkl")
+joblib.dump(X_val_scaled, "models/X_val_scaled.pkl")
+joblib.dump(X_test_scaled, "models/X_test_scaled.pkl")
+joblib.dump(y_cls_train, "models/y_cls_train.pkl")
+joblib.dump(y_cls_val, "models/y_cls_val.pkl")
+joblib.dump(sens_train, "models/sens_train.pkl")
+joblib.dump(sens_val, "models/sens_val.pkl")
 
 print("\n所有模型与测试数据保存完成")
 
@@ -169,7 +169,7 @@ ax1.set_xticklabels(metric_names)
 ax1.set_title("逻辑回归与随机森林 分类指标对比(测试集)")
 ax1.legend()
 plt.tight_layout()
-plt.savefig("cls_model_compare.png")
+plt.savefig("photos/cls_model_compare.png")
 print("分类模型指标对比图 cls_model_compare.png 已保存")
 
 # 图2：两个分类模型混淆矩阵热力图，子图放一张图片
@@ -193,7 +193,7 @@ for i in range(2):
         ax2_1.text(j,i,str(cm_lr[i,j]),ha="center",va="center",color="black")
         ax2_2.text(j,i,str(cm_rf[i,j]),ha="center",va="center",color="black")
 plt.tight_layout()
-plt.savefig("confusion_matrix_compare.png")
+plt.savefig("photos/confusion_matrix_compare.png")
 print("混淆矩阵对比图 confusion_matrix_compare.png 已保存")
 
 # 图3：回归任务 真实值 vs 预测值散点图
@@ -204,7 +204,7 @@ ax3.set_xlabel("真实总体健康评分")
 ax3.set_ylabel("预测总体健康评分")
 ax3.set_title("线性回归：真实值-预测值散点图")
 plt.tight_layout()
-plt.savefig("reg_true_pred_scatter.png")
+plt.savefig("photos/reg_true_pred_scatter.png")
 print("回归真实预测散点图 reg_true_pred_scatter.png 已保存")
 
 # 图4：随机森林特征重要性
@@ -216,6 +216,6 @@ ax4.barh(feature_names[sorted_idx], importances[sorted_idx])
 ax4.set_xlabel("特征重要性")
 ax4.set_title("随机森林 - 训练集特征重要性")
 plt.tight_layout()
-plt.savefig("rf_feature_importance.png")
+plt.savefig("photos/rf_feature_importance.png")
 print("随机森林特征重要性图 rf_feature_importance.png 已保存")
 

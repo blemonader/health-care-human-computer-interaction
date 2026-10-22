@@ -15,17 +15,17 @@ plt.rcParams["axes.unicode_minus"] = False
 
 
 # ================== 加载数据 ==================
-y_cls_test = joblib.load("y_cls_test.pkl")
-y_cls_pred_lr = joblib.load("y_cls_pred_lr.pkl")
-sens_test = joblib.load("sens_test.pkl")
+y_cls_test = joblib.load("models/y_cls_test.pkl")
+y_cls_pred_lr = joblib.load("models/y_cls_pred_lr.pkl")
+sens_test = joblib.load("models/sens_test.pkl")
 
-X_train_scaled = joblib.load("X_train_scaled.pkl")
-X_val_scaled = joblib.load("X_val_scaled.pkl")
-X_test_scaled = joblib.load("X_test_scaled.pkl")
-y_cls_train = joblib.load("y_cls_train.pkl")
-y_cls_val = joblib.load("y_cls_val.pkl")
-sens_train = joblib.load("sens_train.pkl")
-sens_val = joblib.load("sens_val.pkl")
+X_train_scaled = joblib.load("models/X_train_scaled.pkl")
+X_val_scaled = joblib.load("models/X_val_scaled.pkl")
+X_test_scaled = joblib.load("models/X_test_scaled.pkl")
+y_cls_train = joblib.load("models/y_cls_train.pkl")
+y_cls_val = joblib.load("models/y_cls_val.pkl")
+sens_train = joblib.load("models/sens_train.pkl")
+sens_val = joblib.load("models/sens_val.pkl")
 
 sens_train_gender = sens_train["Gender"]
 sens_val_gender = sens_val["Gender"]
@@ -38,7 +38,7 @@ eps_value = 0.01
 results = []
 
 # 无约束基线
-base_model = joblib.load("lr_cls_model.pkl")
+base_model = joblib.load("models/lr_cls_model.pkl")
 y_val_pred_base = base_model.predict(X_val_scaled)
 
 base_eo = equalized_odds_difference(
@@ -135,8 +135,8 @@ print("y_cls_pred_lr 非零个数:", np.sum(y_cls_pred_lr == 1))
 print("两者是否相同:", np.array_equal(y_test_pred_improved, y_cls_pred_lr))
 
 # 保存改进模型预测结果，供后续文件使用
-joblib.dump(y_test_pred_improved, "y_test_pred_improved.pkl")
-print("改进模型预测结果已保存 y_test_pred_improved.pkl")
+joblib.dump(y_test_pred_improved, "models/y_test_pred_improved.pkl")
+print("改进模型预测结果已保存 models/y_test_pred_improved.pkl")
 
 test_acc = accuracy_score(y_cls_test, y_test_pred_improved)
 test_f1 = f1_score(y_cls_test, y_test_pred_improved, average="binary", zero_division=0)
@@ -220,8 +220,8 @@ for i, v in enumerate(df_compare["DemographicParity差"]):
 
 plt.suptitle("Fairlearn约束强度对比（验证集）", fontsize=14)
 plt.tight_layout()
-plt.savefig("fairness_constraint_compare.png", dpi=150)
-print("约束强度对比图已保存 fairness_constraint_compare.png")
+plt.savefig("photos/fairness_constraint_compare.png", dpi=150)
+print("约束强度对比图已保存 photos/fairness_constraint_compare.png")
 
 
 # ================== 分组TPR/FPR/预测正类比例对比图 ==================
@@ -262,8 +262,8 @@ for ax, metric in zip(axes2, ["TPR", "FPR", "预测正类比例"]):
 
 plt.suptitle("Fairlearn约束强度对比：按性别分组的TPR/FPR/预测正类比例（验证集）", fontsize=13)
 plt.tight_layout()
-plt.savefig("fairness_constraint_group_compare.png", dpi=150)
-print("分组对比图已保存 fairness_constraint_group_compare.png")
+plt.savefig("photos/fairness_constraint_group_compare.png", dpi=150)
+print("分组对比图已保存 photos/fairness_constraint_group_compare.png")
 
 
 # ================== Bootstrap 置信区间分析 ==================
@@ -368,8 +368,8 @@ ax3.set_ylabel("指标值（误差棒为95%置信区间）")
 ax3.set_title("基线 vs 改进模型：Bootstrap 95%置信区间对比（测试集）")
 ax3.legend()
 plt.tight_layout()
-plt.savefig("bootstrap_ci_compare.png", dpi=150)
-print("Bootstrap置信区间对比图已保存 bootstrap_ci_compare.png")
+plt.savefig("photos/bootstrap_ci_compare.png", dpi=150)
+print("Bootstrap置信区间对比图已保存 photos/bootstrap_ci_compare.png")
 
 
 # ================== EO差与DP差的Bootstrap分布直方图 ==================
@@ -422,5 +422,5 @@ axes4[1].legend()
 
 plt.suptitle("基线 vs 改进：EO差与DP差的Bootstrap分布（测试集）")
 plt.tight_layout()
-plt.savefig("bootstrap_distribution.png", dpi=150)
-print("Bootstrap分布图已保存 bootstrap_distribution.png")
+plt.savefig("photos/bootstrap_distribution.png", dpi=150)
+print("Bootstrap分布图已保存 photos/bootstrap_distribution.png")
