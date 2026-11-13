@@ -1,2 +1,6 @@
 *.zip
 dataset/
+assets/
+__pycache__/
+.streamlit/
+views/__pycache__/
