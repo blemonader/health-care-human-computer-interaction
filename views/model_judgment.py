@@ -112,11 +112,32 @@ h3 { margin-top: 0.8rem !important; }
 def render_model_judgment_page(user_type, model_clf, model_reg, scaler, model_error):
     st.markdown(CSS_COMPACT, unsafe_allow_html=True)
 
-    st.title("模型判断：模型用了哪些数据？哪些影响最大？")
-    st.caption(
-        "通过**置换重要性**（Permutation Importance）方法，理解模型实际使用的输入，"
-        "以及每项输入对判断结果的影响程度。"
+    st.title("模型用了哪些数据？哪些影响最大？")
+
+    # ---------- 欢迎介绍（用人话讲，不用术语） ----------
+    st.markdown(
+        "您好！感谢您使用本系统。\n\n"
+        "我们的模型根据您输入的 7 项指标来判断消化健康状态。"
+        "但模型到底看了什么、怎么看的——多数用户并不清楚。"
+        "本页面就用简单直白的方式回答两个问题："
     )
+    st.markdown(
+        "**① 模型实际用了哪些数据？**"
+        "（我们会把用到的 7 项指标一项一项列出来，告诉您每项代表什么）"
+    )
+    st.markdown(
+        "**② 您输入的这些指标里，哪些对预测很重要？哪些不那么重要？**"
+        "（我们用一张条形图直观展示：打乱哪项数据让模型掉链子最多，"
+        "那项就最关键）"
+    )
+    with st.expander("技术背景（可选阅读）", expanded=False):
+        st.caption(
+            "方法叫「置换重要性」：在验证集上先记录模型的平衡准确率，"
+            "再单独打乱某一项特征的取值，重新评估。重复 20 次，"
+            "用平均下降值衡量模型对该特征的依赖程度。"
+        )
+
+    st.divider()
 
     perm_data, perm_err = load_perm_importance()
     raw_df, raw_err = load_raw_data()
@@ -128,17 +149,13 @@ def render_model_judgment_page(user_type, model_clf, model_reg, scaler, model_er
     if raw_err:
         st.warning(f"{raw_err} 特征分布部分将不可用，但重要性分析照常展示。")
 
-    # ---------- 顶部概览 ----------
-    col1, col2, col3 = st.columns(3)
-    col1.metric("模型类型", "随机森林（二分类）")
-    col2.metric(f"基线平衡准确率（验证集 {len(perm_data['val_samples'])} 条）",
-                f"{perm_data['base_balanced_acc']:.4f}")
-    col3.metric("置换重复次数", f"{perm_data['n_repeats']} 次")
-
-    st.markdown(
-        "> **置换重要性的通俗解释：** 单独打乱某一项输入的取值，看模型整体表现掉多少。"
-        "掉得越多，说明模型越依赖这项数据；几乎不掉甚至变好，说明这项数据对模型来说是噪声。"
-    )
+    # ---------- 模型概览（简洁，别堆太多技术指标） ----------
+    c1, c2 = st.columns(2)
+    c1.metric("模型类型", "随机森林（二分类）",
+              help="RandomForestClassifier，scikit-learn 默认超参数")
+    c2.metric(f"基线平衡准确率（验证集 {len(perm_data['val_samples'])} 条）",
+              f"{perm_data['base_balanced_acc']:.4f}",
+              help="平衡准确率对正负样本不均衡更公平")
 
     st.divider()
 
@@ -218,19 +235,20 @@ def render_model_judgment_page(user_type, model_clf, model_reg, scaler, model_er
                        align="center", capsize=6, edgecolor="white", linewidth=0.5)
     ax_bar.set_yticks(y_pos)
     ax_bar.set_yticklabels(display_names_arr, fontsize=12)
-    ax_bar.axvline(x=0, color="#333", linewidth=1.6, linestyle="--")
+    ax_bar.axvline(x=0, color="#333", linewidth=1.6, linestyle="--",
+                   label="零值参考线（向左=模型变好，向右=模型变差）")
     ax_bar.set_xlabel("平衡准确率下降值（基线 − 打乱后）", fontsize=12)
     ax_bar.set_title(
-        f"置换重要性（重复 {perm_data['n_repeats']} 次 · 基线 {perm_data['base_balanced_acc']:.4f}）",
+        f"打乱哪项数据，让模型掉链子最多？（重复 {perm_data['n_repeats']} 次）",
         fontsize=13, pad=10
     )
     ax_bar.invert_yaxis()
     ax_bar.grid(axis="x", alpha=0.2)
 
     legend_elements = [
-        Patch(facecolor="#1565C0", label="高度依赖（> 0.02）"),
-        Patch(facecolor="#FF9800", label="轻度依赖（0 ~ 0.02）"),
-        Patch(facecolor="#C62828", label="噪声（≤ 0）"),
+        Patch(facecolor="#1565C0", label="高度依赖（下降 > 0.02）"),
+        Patch(facecolor="#FF9800", label="轻度依赖（下降 0 ~ 0.02）"),
+        Patch(facecolor="#C62828", label="噪声/干扰（下降 ≤ 0）"),
     ]
     ax_bar.legend(handles=legend_elements, loc="lower right", fontsize=10)
 
@@ -244,33 +262,44 @@ def render_model_judgment_page(user_type, model_clf, model_reg, scaler, model_er
     st.pyplot(fig_bar)
     plt.close(fig_bar)
 
-    # ---------- 图后解读（嵌入"全局 ≠ 单条"和"负值说明"的折叠） ----------
-    st.markdown("**如何读这张图：**")
+    # ---------- P2: 直接在图下方告诉用户"这是整体规律" ----------
+    st.info(
+        "💡 **提示**：这张图回答的是「对所有人来说」的整体规律，"
+        "不是在说「你某个人被判断为有消化问题，就一定是因为快餐次数多」。"
+        "如果你好奇单条案例怎么回事，请往下滑到「查看某个特征的细节与具体案例」。"
+    )
+
+    st.markdown("**怎么读这张图？**")
     st.markdown(
-        f"- <span class='small-tag tag-blue'>蓝色</span>条形很长 → 模型高度依赖。"
+        f"- <span class='small-tag tag-blue'>蓝色、条形很长</span> → 模型高度依赖。"
         f"本模型中 **{display_names_arr[0]}** 最关键，单独打乱就让平衡准确率下降 {means_arr[0]:.4f}。"
         "\n"
-        "- <span class='small-tag tag-orange'>橙色</span>条形很短 → 轻度依赖，有帮助但非决定性。"
+        "- <span class='small-tag tag-orange'>橙色、条形很短</span> → 轻度依赖，有帮助但非决定性。"
         "\n"
-        f"- <span class='small-tag tag-red'>红色</span>在零值左侧（负值）→ 噪声/干扰。"
+        f"- <span class='small-tag tag-red'>红色、在零值左侧（负值）</span> → 噪声/干扰。"
         f"打乱反而让模型更准。本模型中有 {sum(1 for m in means_arr if m <= 0)} 项特征属于这种情况。"
         "\n"
-        "- 误差棒表示每次打乱的波动范围，越长说明影响越不稳定。",
+        "- 误差棒是每次打乱的波动范围，越长说明影响越不稳定。"
+        "\n"
+        "- 零值虚线左边：打乱后模型反而变好；右边：打乱后模型变差。",
         unsafe_allow_html=True,
     )
 
-    # 折叠：全局 ≠ 单条 + 负值说明（不单独抽 Section）
-    with st.expander("重要说明：关于置换重要性的边界与负值解释", expanded=False):
+    # 折叠：关于"全局 ≠ 单条"和负值的进一步解释
+    with st.expander("进一步了解：这张图不能回答什么？负值怎么理解？", expanded=False):
         st.markdown("""
-**置换重要性回答的是——** 对整批验证集来说，模型最依赖哪些特征？打乱哪个让整体表现掉得最多？
+**这张图能告诉您的：**
+- 对整批验证样本，模型最离不开哪几项数据
 
-**置换重要性不回答的是——** 模型对某个具体人的预测，是被哪几个特征"推"成这个结果的？要回答后者（"为什么这个人被判断为有消化问题？"），需要用 **SHAP 值** 或 **LIME**。置换重要性是全局方法，看整体规律。
+**这张图不能告诉您的：**
+- 某个具体人被判断为"有消化问题"，到底是被哪几个数据"推"成这样的
+- 要回答后者，需要用 SHAP 值或 LIME 等更细的方法（置换重要性是"看整体"的方法）
 
-**关于负值的两种可能解释：**
-1. 这些特征本身是噪声 —— 合成数据集里这些列没有真的和标签产生因果关系
+**关于负值（红色条在零值左侧）的两种可能：**
+1. 这些特征本身就是噪声 —— 合成数据集里这些列和标签没有真的因果关系
 2. 多重共线性 —— 某些特征之间高度相关（比如运动时长和精力水平），打乱一个反而让模型更专注
 
-无论哪种情况，建模的实际启示是：**不是所有收集到的特征都值得送进模型。**
+**一个简单启示：不是所有收集到的特征都值得送进模型。**
 """)
 
     # 精确数值表（也折叠）
@@ -299,8 +328,8 @@ def render_model_judgment_page(user_type, model_clf, model_reg, scaler, model_er
 
     feat_options = sorted_feats
     feat_labels = [
-        f"{i+1}. {DISPLAY_NAMES[c]}（平均下降 {perm_data['means'][c]:+.4f}）"
-        for i, c in enumerate(feat_options)
+        f"{DISPLAY_NAMES[c]}  |  平均下降 {perm_data['means'][c]:+.4f}"
+        for c in feat_options
     ]
 
     sel_label = st.selectbox("选择特征", feat_labels, key="sel_feat")
@@ -317,8 +346,11 @@ def render_model_judgment_page(user_type, model_clf, model_reg, scaler, model_er
     else:
         dep_tag = "<span class='small-tag tag-red'>噪声 / 干扰</span>"
 
-    st.markdown(f"**{DISPLAY_NAMES[sel_col]}** &nbsp; {dep_tag} &nbsp; 平均下降 {sel_mean:+.4f}",
-                unsafe_allow_html=True)
+    st.markdown(
+        f"**{DISPLAY_NAMES[sel_col]}** &nbsp; {dep_tag} &nbsp; "
+        f"（平均下降 {sel_mean:+.4f}）",
+        unsafe_allow_html=True,
+    )
     st.caption(f"{sel_meta['desc']}  ·  正常范围参考：{sel_meta['norm']}")
 
     val_df = perm_data["val_samples"]
@@ -364,10 +396,13 @@ def render_model_judgment_page(user_type, model_clf, model_reg, scaler, model_er
                 tag = ("<span class='small-tag tag-blue'>正确</span>" if is_correct
                        else "<span class='small-tag tag-red'>错误</span>")
                 st.markdown(f"**{label}** &nbsp; {tag}", unsafe_allow_html=True)
+                y_true_cn = "有消化问题" if int(sample['y_true']) == 1 else "无消化问题"
+                y_pred_cn = "有消化问题" if int(sample['y_pred']) == 1 else "无消化问题"
                 st.markdown(
                     f"- 该特征值：**{sample[sel_col]:.2f}** {sel_meta['unit']}\n"
-                    f"- 真实标签：{'有消化问题 (1)' if int(sample['y_true']) == 1 else '无消化问题 (0)'}\n"
-                    f"- 模型输出：{'有消化问题 (1)' if int(sample['y_pred']) == 1 else '无消化问题 (0)'}"
+                    f"- 真实情况：**{y_true_cn}** <small>（编码 {int(sample['y_true'])}）</small>\n"
+                    f"- 模型判断：**{y_pred_cn}** <small>（编码 {int(sample['y_pred'])}）</small>",
+                    unsafe_allow_html=True,
                 )
                 sample_all = (
                     sample[[m["col"] for m in FEATURE_META]]
