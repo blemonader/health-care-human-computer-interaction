@@ -4,3 +4,7 @@ assets/
 __pycache__/
 .streamlit/
 views/__pycache__/
+archives/
+*.csv
+*.pkl
+*.xml

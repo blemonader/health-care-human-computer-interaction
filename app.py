@@ -7,6 +7,7 @@ from utils import load_models
 from views.audit import render_audit_page
 from views.feedback import render_feedback_page
 from views.guide import render_guide_page
+from views.model_judgment import render_model_judgment_page
 from views.prediction import render_prediction_page
 from views.test import render_test_page
 
@@ -159,10 +160,10 @@ div[data-testid="stSidebar"] button {
 
 # 【新增】：根据身份动态设定导航选项和默认页面
 if user_type == "管理员":
-    nav_options = ["模型审核", "测试记录"]
-    default_page = "模型审核"
+    nav_options = ["模型判断", "模型审核", "测试记录"]
+    default_page = "模型判断"
 else:
-    nav_options = ["使用指南", "预测页面", "用户反馈"]
+    nav_options = ["使用指南", "预测页面", "模型判断", "用户反馈"]
     default_page = "使用指南"
 
 # 如果当前选中的页面不在权限范围内（例如管理员点开了预测，或普通用户点开了审核），重置为默认页面
@@ -188,6 +189,8 @@ if page == "使用指南":
     render_guide_page(user_type)
 elif page == "预测页面":
     render_prediction_page(user_type, model_clf, model_reg, scaler, model_error)
+elif page == "模型判断":
+    render_model_judgment_page(user_type, model_clf, model_reg, scaler, model_error)
 elif page == "模型审核":
     render_audit_page()
 elif page == "用户反馈":
