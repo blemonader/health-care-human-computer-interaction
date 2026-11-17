@@ -1,0 +1,16 @@
+﻿streamlit : 2026-11-13 18:18:55.504 Uvicorn server started on :::8765
+所在位置 行:15 字符: 1965
++ ... space\HCI"; streamlit run camera_test.py --server.port 8765 2>&1 | Ou ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (2026-11-13 18:1...rted on :::8765:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+
+  You can now view your Streamlit app in your browser.
+
+  Local URL: http://localhost:8765
+  Network URL: http://10.84.255.116:8765
+
+  Help agents write better Streamlit apps?
+  Install the official Streamlit skills by running streamlit skills in your terminal.
+
