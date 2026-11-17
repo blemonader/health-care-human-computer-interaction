@@ -17,7 +17,6 @@
 
 import urllib.request
 import os
-import time
 from threading import Lock
 
 import cv2
@@ -287,7 +286,7 @@ def render_camera_counter_page(user_type):
         <div class="tip-wrap">
           <span class="tip-icon">?
             <span class="tip-body">
-              技术说明（管理员可见以下详情）：<br>
+              技术说明：<br>
               • 视觉模型：MediaPipe Pose Lite，17 个身体关键点<br>
               • 计数原理：手腕显著高于肩膀记一次（自适应身高阈值）<br>
               • 帧率优化：每 {frame_skip} 帧跑一次 MediaPipe，骨架复用<br>
@@ -303,9 +302,6 @@ def render_camera_counter_page(user_type):
     )
 
     # ---------- 视频画面（放在按钮上方，优先展示） ----------
-    status_container = st.empty()
-    warning_container = st.empty()
-
     ctx = webrtc_streamer(
         key="camera_counter",
         video_frame_callback=video_callback,
@@ -319,28 +315,28 @@ def render_camera_counter_page(user_type):
         },
     )
 
-    # ---------- 轮询刷新：每 0.1 秒从 dict 读一次，更新 st.empty() 容器 ----------
-    if ctx.state.playing:
-        while ctx.state.playing:
-            with _state_lock:
-                counter = _state_dict["counter"]
-                is_counting = _state_dict["is_counting"]
-                state = _state_dict["state"]
-                warnings = _state_dict["warnings"]
+    # ---------- 实时状态面板 ----------
+    # 用 st.fragment(run_every=0.5) 让这一小块自己定时刷新。
+    # 注意：绝对不能用 while + time.sleep() 轮询，那会阻塞主脚本线程，
+    # 导致后面的按钮永远不会被渲染（表现为按钮灰掉/消失）。
+    @st.fragment(run_every=0.5)
+    def _render_live_status():
+        with _state_lock:
+            counter = _state_dict["counter"]
+            is_counting = _state_dict["is_counting"]
+            warnings = _state_dict["warnings"]
 
-            with status_container.container():
-                col1, col2 = st.columns(2)
-                col1.metric("已完成次数", counter)
-                col2.metric("状态",
-                            "正在计数，抬抬手吧" if is_counting else "已暂停，点击开始继续")
+        col1, col2 = st.columns(2)
+        col1.metric("已完成次数", counter)
+        col2.metric(
+            "状态",
+            "正在计数，抬抬手吧" if is_counting else "已暂停，点击开始继续",
+        )
 
-            with warning_container.container():
-                if warnings:
-                    st.warning(f"调整一下位置，让我能看清你～{warnings}")
-                else:
-                    st.empty()
+        if warnings:
+            st.warning(f"调整一下位置，让我能看清你～{warnings}")
 
-            time.sleep(0.1)
+    _render_live_status()
 
     st.divider()
 

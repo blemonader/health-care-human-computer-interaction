@@ -127,50 +127,58 @@ if st.button("撤销 (-1)"):
         _state_dict["counter"] = max(0, _state_dict["counter"] - 1)
 
 # ============================================================
-# 4. 实时状态显示：st.empty() 容器 + 轮询刷新
+# 4. 实时状态显示：st.fragment(run_every=...) 自动刷新
 # ============================================================
-status_container = st.empty()
-warning_container = st.empty()
-
 ctx = webrtc_streamer(
     key="camera",
     video_frame_callback=video_callback,
     video_html_attrs=VideoHTMLAttributes(autoPlay=True, controls=False),
 )
 
-# 轮询循环：每 0.1 秒从 dict 读一次，更新 st.empty() 容器
-if ctx.state.playing:
-    while ctx.state.playing:
-        with _state_lock:
-            counter = _state_dict["counter"]
-            is_counting = _state_dict["is_counting"]
-            state = _state_dict["state"]
-            warnings = _state_dict["warnings"]
-        
-        with status_container.container():
-            col1, col2, col3 = st.columns(3)
-            col1.metric("当前计数", counter)
-            col2.metric("计数中？", "是" if is_counting else "否")
-            col3.metric("状态机", state)
-        
-        with warning_container.container():
-            if warnings:
-                st.warning(warnings)
-            else:
-                st.empty()
-        
-        time.sleep(0.1)  # 10Hz 刷新，足够流畅，不阻塞 webrtc
+@st.fragment(run_every=0.5)   # 这一小块每 0.5 秒自己刷新一次
+def render_live_status():
+    with _state_lock:
+        counter = _state_dict["counter"]
+        is_counting = _state_dict["is_counting"]
+        state = _state_dict["state"]
+        warnings = _state_dict["warnings"]
+
+    col1, col2, col3 = st.columns(3)
+    col1.metric("当前计数", counter)
+    col2.metric("计数中？", "是" if is_counting else "否")
+    col3.metric("状态机", state)
+
+    if warnings:
+        st.warning(warnings)
+
+render_live_status()
 ```
 
 ### 3.3 关键细节
 
 | 细节 | 说明 |
 |---|---|
-| `st.empty()` 容器 | 创建一个占位符，后续可以覆盖其内容，不会重复渲染 |
-| `while ctx.state.playing` | 只在摄像头开启时轮询，关闭后自动退出 |
-| `time.sleep(0.1)` | 10Hz 刷新率，人眼感觉不到延迟，CPU 占用极低 |
+| `st.fragment(run_every=0.5)` | 只重跑这一小块，主脚本照常往下执行，按钮能正常渲染和点击 |
 | `with _state_lock` | 保护 dict 的读写，防止 worker thread 和主线程竞争 |
 | 按钮也操作 dict | 保持数据一致性，避免 dict 和 st.session_state 不同步 |
+| 需要 Streamlit ≥ 1.37 | `run_every` 参数较新，老版本没有 fragment |
+
+### 3.4 千万不要用 `while` 轮询
+
+```python
+# 错误示范：一旦摄像头开始播放，主脚本就卡死在这个循环里
+if ctx.state.playing:
+    while ctx.state.playing:
+        ...
+        time.sleep(0.1)
+```
+
+后果很具体：
+- 循环之后的**所有元素都不会被渲染**——按钮直接不出现或保持灰态
+- 页面看起来"打开摄像头后按钮就点不了了、计数也不显示"
+- `st.empty()` 容器虽然在循环内更新，但脚本永远跑不完，页面状态是残缺的
+
+这是比"画面定格"更容易被误判的一个坑：现象像 UI 坏了，实际是脚本被自己的死循环堵住了。
 
 ---
 
@@ -254,8 +262,8 @@ while cap.isOpened() and st.session_state.get("running", True):
 - [ ] 引入 `_state_dict = {...}` + `_state_lock = Lock()`
 - [ ] `video_callback` 里**零** `st.session_state` 访问
 - [ ] 按钮操作也操作 `_state_dict`
-- [ ] 用 `st.empty()` 容器 + `while ctx.state.playing` 轮询刷新
-- [ ] `time.sleep(0.1)` 控制刷新频率
+- [ ] 用 `@st.fragment(run_every=0.5)` 刷新状态区
+- [ ] **不要**用 `while ctx.state.playing` + `time.sleep()`，否则按钮不渲染
 - [ ] overlay 大字从 `_state_dict` 读，不从 `st.session_state` 读
 
 ---
