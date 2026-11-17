@@ -1,16 +1,19 @@
 # -*- coding: utf-8 -*-
 """
-抬手动作计数助手 —— 主项目页面模块
-=================================
-从 archives/camera_test.py 提取核心逻辑，适配主项目 render 函数风格。
+一起健身 —— 抬手计数页面（主项目页面模块）
+==========================================
+机制与 archives/camera_test.py（已验证可用）一致：
 
-技术要点：
-  - MediaPipe 1.x tasks API（PoseLandmarker IMAGE 模式）
-  - streamlit-webrtc + video_frame_callback
-  - 方案 C：callback 里只读写普通 dict + Lock，不碰 st.session_state
-    （根因：worker thread 里访问 st.session_state 会触发 Streamlit
-     Runtime 内部锁竞争，导致 WebRTC 管道卡死、画面定格）
-  - Frame skip：每 3 帧只跑 1 次 MediaPipe，其他帧复用上一次的骨架
+  - 所有运行状态放在【模块级全局】，只创建一次。
+    绝不能放进 render 函数里，否则每次 Streamlit rerun 都会重建：
+      · 视频回调的闭包握着旧 dict，界面读的是新 dict → 计数永远显示不出来
+      · PoseLandmarker 每跑一次要 300ms+ → 页面长期处于“运行中”，按钮变灰
+  - PoseLandmarker 用 @st.cache_resource 缓存，全进程只初始化一次。
+  - 方案 C：video_callback 只读写普通 dict + Lock，不碰 st.session_state
+    （worker thread 里访问 st.session_state 会触发 Runtime 内部锁竞争，
+     导致 WebRTC 管道卡死、画面定格）
+  - Frame skip：每 3 帧只跑 1 次 MediaPipe，其他帧复用上一次骨架
+  - UI 刷新用 @st.fragment(run_every=0.5)，不用 while + sleep（会堵死主脚本）
 
 依赖：streamlit, streamlit-webrtc, opencv-python, mediapipe 1.x, numpy
 """
@@ -28,12 +31,11 @@ from mediapipe.tasks.python import vision
 import mediapipe as mp
 
 # ============================================================
-# 模块级初始化（import 此模块时触发，只做一次）
+# 常量
 # ============================================================
 _HERE = os.path.dirname(os.path.abspath(__file__))          # views/
 _PROJECT_ROOT = os.path.dirname(_HERE)                      # 项目根
 
-# ---------- Pose 模型（.task 文件，放在项目根，首次运行自动下载） ----------
 _TASK_URL = (
     "https://storage.googleapis.com/mediapipe-models/"
     "pose_landmarker/pose_landmarker_lite/float16/latest/"
@@ -41,20 +43,7 @@ _TASK_URL = (
 )
 _TASK_LOCAL = os.path.join(_PROJECT_ROOT, "pose_landmarker_lite.task")
 
-
-def _ensure_pose_task():
-    """确保 pose landmarker .task 文件本地存在，不存在就下载。"""
-    if not os.path.exists(_TASK_LOCAL):
-        st.info(f"首次运行，正在下载 Pose 模型（~5MB）到 {_TASK_LOCAL} ...")
-        urllib.request.urlretrieve(_TASK_URL, _TASK_LOCAL)
-        st.success("下载完成")
-
-
-# 注意：MediaPipe 初始化放在函数内部（render_camera_counter_page 里），
-# 这样 st.info 下载提示才能正常显示
-# 模块级只做常量定义，不调用 st.xxx
-
-# ---------- MediaPipe 17 点索引 ----------
+# MediaPipe 17 点索引
 IDX_L_SHOULDER = 11
 IDX_R_SHOULDER = 12
 IDX_L_WRIST = 15
@@ -62,25 +51,69 @@ IDX_R_WRIST = 16
 IDX_L_HIP = 23
 IDX_R_HIP = 24
 
-# 骨架连接（1.x 没了 drawing_utils.POSE_CONNECTIONS，自己定义）
+# 骨架连接（mediapipe 1.x 移除了 drawing_utils.POSE_CONNECTIONS，自己定义）
 POSE_CONNECTIONS = [
-    (11, 12), (11, 13), (13, 15),          # 左臂
-    (12, 14), (14, 16),                     # 右臂
-    (11, 23), (12, 24), (23, 24),           # 躯干
-    (23, 25), (25, 27), (27, 29), (29, 31), # 左腿
-    (24, 26), (26, 28), (28, 30), (30, 32), # 右腿
+    (11, 12), (11, 13), (13, 15),
+    (12, 14), (14, 16),
+    (11, 23), (12, 24), (23, 24),
+    (23, 25), (25, 27), (27, 29), (29, 31),
+    (24, 26), (26, 28), (28, 30), (30, 32),
 ]
 
-# ---------- Frame skip 常量 ----------
 FRAME_SKIP = 3
 
+# ============================================================
+# 模块级运行状态（只创建一次，跨 rerun 共享）
+# ============================================================
+_STATE = {
+    "counter": 0,
+    "is_counting": False,
+    "state": "DOWN",     # DOWN / UP
+    "warnings": "",
+}
+_STATE_LOCK = Lock()
+
+_FRAME_COUNT = 0
+_LAST_RESULT = None
+
 
 # ============================================================
-# 视觉辅助函数（纯函数，没有副作用）
+# 模型：下载 + 初始化（进程内只做一次）
+# ============================================================
+def _ensure_pose_task():
+    """确保 .task 模型文件在本地；不存在就从 Google 下载（~5MB）。"""
+    if os.path.exists(_TASK_LOCAL):
+        return
+    urllib.request.urlretrieve(_TASK_URL, _TASK_LOCAL)
+
+
+@st.cache_resource(show_spinner="正在准备视觉模型…")
+def _get_pose_detector():
+    """缓存 PoseLandmarker 实例。
+
+    用 cache_resource 而不是每次 new：初始化约 300ms，
+    每次 rerun 重建会让页面持续卡在“运行中”，按钮始终是灰的。
+    """
+    _ensure_pose_task()
+    base_options = python.BaseOptions(model_asset_path=_TASK_LOCAL)
+    options = vision.PoseLandmarkerOptions(
+        base_options=base_options,
+        running_mode=vision.RunningMode.IMAGE,
+        num_poses=1,
+        min_pose_detection_confidence=0.5,
+        min_pose_presence_confidence=0.5,
+        min_tracking_confidence=0.5,
+    )
+    return vision.PoseLandmarker.create_from_options(options)
+
+
+# ============================================================
+# 视觉辅助函数
 # ============================================================
 def _is_hand_raised(lm, shoulder_idx, wrist_idx, hip_idx):
-    """判断某一侧手是否举起（手腕 y 显著低于肩膀 y）。
-    返回 (raised bool, threshold float, diff float)。
+    """手腕是否显著高于肩膀（画面 y 轴向下为正）。
+
+    阈值自适应身高：肩-髋垂直距离 × 30%。
     """
     shoulder = lm[shoulder_idx]
     wrist = lm[wrist_idx]
@@ -89,15 +122,13 @@ def _is_hand_raised(lm, shoulder_idx, wrist_idx, hip_idx):
     if shoulder.visibility < 0.3 or wrist.visibility < 0.3 or hip.visibility < 0.3:
         return False, None, None
 
-    shoulder_to_hip = abs(shoulder.y - hip.y)
-    threshold = shoulder_to_hip * 0.3
+    threshold = abs(shoulder.y - hip.y) * 0.3
     diff = wrist.y - shoulder.y
-
     return diff < -threshold, threshold, diff
 
 
 def _draw_skeleton(img, landmarks_norm):
-    """在 BGR 图上画骨架连线 + 关键点。"""
+    """画骨架连线 + 关键点。"""
     h, w, _ = img.shape
     for i, j in POSE_CONNECTIONS:
         if i >= len(landmarks_norm) or j >= len(landmarks_norm):
@@ -105,23 +136,26 @@ def _draw_skeleton(img, landmarks_norm):
         li, lj = landmarks_norm[i], landmarks_norm[j]
         if li.visibility < 0.3 or lj.visibility < 0.3:
             continue
-        pi = (int(li.x * w), int(li.y * h))
-        pj = (int(lj.x * w), int(lj.y * h))
-        cv2.line(img, pi, pj, (255, 255, 0), 2, cv2.LINE_AA)
+        cv2.line(
+            img,
+            (int(li.x * w), int(li.y * h)),
+            (int(lj.x * w), int(lj.y * h)),
+            (255, 255, 0), 2, cv2.LINE_AA,
+        )
     for lm in landmarks_norm:
         if lm.visibility < 0.3:
             continue
-        p = (int(lm.x * w), int(lm.y * h))
-        cv2.circle(img, p, 4, (0, 255, 0), -1, cv2.LINE_AA)
+        cv2.circle(img, (int(lm.x * w), int(lm.y * h)), 4, (0, 255, 0), -1, cv2.LINE_AA)
 
 
 def _draw_wrist_line(img, landmarks_norm, side):
-    """抬手时在肩-腕之间画红色连线提示。side='L' / 'R'。"""
+    """抬手时画肩→腕红色连线。side 取 'L' / 'R'。"""
     h, w, _ = img.shape
     if side == "L":
         s_idx, w_idx = IDX_L_SHOULDER, IDX_L_WRIST
     else:
         s_idx, w_idx = IDX_R_SHOULDER, IDX_R_WRIST
+
     s = landmarks_norm[s_idx]
     wr = landmarks_norm[w_idx]
     if s.visibility < 0.3 or wr.visibility < 0.3:
@@ -135,133 +169,99 @@ def _draw_wrist_line(img, landmarks_norm, side):
 
 
 # ============================================================
-# 主入口
+# 视频回调（模块级函数：对象身份稳定，不会每次 rerun 触发重建）
+# ============================================================
+def video_callback(frame):
+    """每帧调用一次。只读写 _STATE + _STATE_LOCK，绝不碰 st.session_state。"""
+    global _FRAME_COUNT, _LAST_RESULT
+
+    detector = _get_pose_detector()
+    img = frame.to_ndarray(format="bgr24")
+
+    # ---------- Frame skip ----------
+    _FRAME_COUNT += 1
+    if _FRAME_COUNT % FRAME_SKIP == 0:
+        rgb = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
+        mp_img = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
+        _LAST_RESULT = detector.detect(mp_img)
+
+    annotated = img.copy()
+    warning_text = ""
+    hand_raised = False
+
+    # ---------- 骨架 + 抬手判断 ----------
+    if _LAST_RESULT is not None and _LAST_RESULT.pose_landmarks:
+        lm = _LAST_RESULT.pose_landmarks[0]
+        _draw_skeleton(annotated, lm)
+
+        l_raised, _, _ = _is_hand_raised(lm, IDX_L_SHOULDER, IDX_L_WRIST, IDX_L_HIP)
+        r_raised, _, _ = _is_hand_raised(lm, IDX_R_SHOULDER, IDX_R_WRIST, IDX_R_HIP)
+
+        if l_raised or r_raised:
+            hand_raised = True
+            if l_raised:
+                _draw_wrist_line(annotated, lm, "L")
+            if r_raised:
+                _draw_wrist_line(annotated, lm, "R")
+
+        min_vis = min(
+            lm[i].visibility for i in
+            [IDX_L_SHOULDER, IDX_R_SHOULDER, IDX_L_WRIST, IDX_R_WRIST,
+             IDX_L_HIP, IDX_R_HIP]
+        )
+        if min_vis < 0.3:
+            warning_text = "画面没看全您的身体，请让肩膀和手腕都进画面"
+    else:
+        warning_text = "画面里没看到您，请坐到摄像头前"
+
+    # ---------- 状态机 ----------
+    with _STATE_LOCK:
+        _STATE["warnings"] = warning_text
+
+        if _STATE["is_counting"] and not warning_text:
+            current = _STATE["state"]
+            if current == "DOWN" and hand_raised:
+                _STATE["state"] = "UP"
+                _STATE["counter"] += 1
+            elif current == "UP" and not hand_raised:
+                _STATE["state"] = "DOWN"
+
+        counter_now = _STATE["counter"]
+        state_now = _STATE["state"]
+
+    # ---------- 画面 overlay ----------
+    h, w, _ = annotated.shape
+
+    cv2.rectangle(annotated, (0, 0), (320, 100), (0, 0, 0), -1)
+    cv2.putText(
+        annotated, f"已完成 {counter_now} 次",
+        (15, 68), cv2.FONT_HERSHEY_SIMPLEX, 1.3,
+        (0, 255, 255), 3, cv2.LINE_AA,
+    )
+
+    state_color = (0, 255, 0) if state_now == "DOWN" else (0, 0, 255)
+    state_text = "抬手中" if state_now == "UP" else "准备下一次"
+    cv2.rectangle(annotated, (w - 220, 0), (w, 55), (0, 0, 0), -1)
+    cv2.putText(annotated, state_text, (w - 200, 38),
+                cv2.FONT_HERSHEY_SIMPLEX, 1.1, state_color, 3, cv2.LINE_AA)
+
+    if warning_text:
+        cv2.rectangle(annotated, (0, h - 60), (w, h), (0, 0, 200), -1)
+        cv2.putText(annotated, warning_text, (20, h - 20),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.85, (255, 255, 255), 2, cv2.LINE_AA)
+
+    return frame.from_ndarray(annotated, format="bgr24")
+
+
+# ============================================================
+# 页面入口
 # ============================================================
 def render_camera_counter_page(user_type):
-    """抬手动作计数助手页面（主项目路由入口）。
+    """一起健身页面。user_type 目前只保留接口，文案对青年群体统一。"""
 
-    参数：
-        user_type: str - 当前身份（"老年" / "中年" / "学生" / "管理员"），
-                        用于做文案差异化。
-    """
-    # ---------- 确保 Pose 模型文件存在 ----------
-    _ensure_pose_task()
+    # 先把模型准备好（缓存，只有第一次真初始化）
+    _get_pose_detector()
 
-    # ---------- 初始化 PoseLandmarker（IMAGE 模式，每帧显式 detect） ----------
-    base_options = python.BaseOptions(model_asset_path=_TASK_LOCAL)
-    options = vision.PoseLandmarkerOptions(
-        base_options=base_options,
-        running_mode=vision.RunningMode.IMAGE,
-        num_poses=1,
-        min_pose_detection_confidence=0.5,
-        min_pose_presence_confidence=0.5,
-        min_tracking_confidence=0.5,
-    )
-    pose_detector = vision.PoseLandmarker.create_from_options(options)
-
-    # ---------- 状态容器（方案 C：dict + Lock，callback 不碰 st.session_state） ----------
-    _state_dict = {
-        "counter": 0,
-        "is_counting": False,
-        "state": "DOWN",     # DOWN / UP
-        "warnings": "",
-    }
-    _state_lock = Lock()
-
-    # ---------- Frame skip 跨帧记忆 ----------
-    _frame_count = 0
-    _last_result = None
-
-    # ============================================================
-    # video_callback（闭包捕获上面的局部变量）
-    # ============================================================
-    def video_callback(frame):
-        nonlocal _frame_count, _last_result
-
-        img = frame.to_ndarray(format="bgr24")
-
-        # ---------- Frame skip ----------
-        _frame_count += 1
-        run_mediapipe = (_frame_count % FRAME_SKIP == 0)
-
-        if run_mediapipe:
-            rgb = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
-            mp_img = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
-            _last_result = pose_detector.detect(mp_img)
-
-        annotated = img.copy()
-        warning_text = ""
-        hand_raised = False
-
-        # ---------- 骨架 + 判断 ----------
-        if _last_result is not None and _last_result.pose_landmarks:
-            lm = _last_result.pose_landmarks[0]
-
-            _draw_skeleton(annotated, lm)
-
-            l_raised, _, _ = _is_hand_raised(
-                lm, IDX_L_SHOULDER, IDX_L_WRIST, IDX_L_HIP,
-            )
-            r_raised, _, _ = _is_hand_raised(
-                lm, IDX_R_SHOULDER, IDX_R_WRIST, IDX_R_HIP,
-            )
-
-            if l_raised or r_raised:
-                hand_raised = True
-                if l_raised:
-                    _draw_wrist_line(annotated, lm, "L")
-                if r_raised:
-                    _draw_wrist_line(annotated, lm, "R")
-
-            min_vis = min(
-                lm[i].visibility for i in
-                [IDX_L_SHOULDER, IDX_R_SHOULDER, IDX_L_WRIST, IDX_R_WRIST,
-                 IDX_L_HIP, IDX_R_HIP]
-            )
-            if min_vis < 0.3:
-                warning_text = "画面没看全您的身体，请让肩膀和手腕都进画面"
-        else:
-            warning_text = "画面里没看到您，请坐到摄像头前"
-
-        # ---------- 状态机（只操作 _state_dict，不碰 st.session_state） ----------
-        with _state_lock:
-            _state_dict["warnings"] = warning_text
-
-            if _state_dict["is_counting"] and not warning_text:
-                current = _state_dict["state"]
-
-                if current == "DOWN" and hand_raised:
-                    _state_dict["state"] = "UP"
-                    _state_dict["counter"] += 1
-                elif current == "UP" and not hand_raised:
-                    _state_dict["state"] = "DOWN"
-
-        # ---------- overlay 大字（从 _state_dict 读） ----------
-        h, w, _ = annotated.shape
-
-        cv2.rectangle(annotated, (0, 0), (320, 100), (0, 0, 0), -1)
-        cv2.putText(
-            annotated, f"已完成 {_state_dict['counter']} 次",
-            (15, 68), cv2.FONT_HERSHEY_SIMPLEX, 1.3,
-            (0, 255, 255), 3, cv2.LINE_AA,
-        )
-
-        state_color = (0, 255, 0) if _state_dict["state"] == "DOWN" else (0, 0, 255)
-        state_text = "抬手中" if _state_dict["state"] == "UP" else "准备下一次"
-        cv2.rectangle(annotated, (w - 220, 0), (w, 55), (0, 0, 0), -1)
-        cv2.putText(annotated, state_text, (w - 200, 38),
-                    cv2.FONT_HERSHEY_SIMPLEX, 1.1, state_color, 3, cv2.LINE_AA)
-
-        if warning_text:
-            cv2.rectangle(annotated, (0, h - 60), (w, h), (0, 0, 200), -1)
-            cv2.putText(annotated, warning_text, (20, h - 20),
-                        cv2.FONT_HERSHEY_SIMPLEX, 0.85, (255, 255, 255), 2, cv2.LINE_AA)
-
-        return frame.from_ndarray(annotated, format="bgr24")
-
-    # ============================================================
-    # Streamlit 界面（青年健身伴侣风格）
-    # ============================================================
     # ---------- 标题 + 右上角问号 tooltip ----------
     title_col, tip_col = st.columns([8, 1])
     with title_col:
@@ -302,7 +302,7 @@ def render_camera_counter_page(user_type):
     )
 
     # ---------- 视频画面（放在按钮上方，优先展示） ----------
-    ctx = webrtc_streamer(
+    webrtc_streamer(
         key="camera_counter",
         video_frame_callback=video_callback,
         video_html_attrs=VideoHTMLAttributes(
@@ -316,15 +316,14 @@ def render_camera_counter_page(user_type):
     )
 
     # ---------- 实时状态面板 ----------
-    # 用 st.fragment(run_every=0.5) 让这一小块自己定时刷新。
-    # 注意：绝对不能用 while + time.sleep() 轮询，那会阻塞主脚本线程，
-    # 导致后面的按钮永远不会被渲染（表现为按钮灰掉/消失）。
+    # 用 fragment 定时刷新；绝对不要用 while + sleep 轮询（会堵死主脚本，
+    # 导致后面的按钮不渲染，表现为按钮一直是灰的）
     @st.fragment(run_every=0.5)
     def _render_live_status():
-        with _state_lock:
-            counter = _state_dict["counter"]
-            is_counting = _state_dict["is_counting"]
-            warnings = _state_dict["warnings"]
+        with _STATE_LOCK:
+            counter = _STATE["counter"]
+            is_counting = _STATE["is_counting"]
+            warnings = _STATE["warnings"]
 
         col1, col2 = st.columns(2)
         col1.metric("已完成次数", counter)
@@ -340,21 +339,21 @@ def render_camera_counter_page(user_type):
 
     st.divider()
 
-    # ---------- 控制按钮（简化：只留开始/暂停两个主按钮） ----------
+    # ---------- 控制按钮 ----------
     c1, c2 = st.columns([1, 1])
     with c1:
         if st.button("开始计数", type="primary", use_container_width=True):
-            with _state_lock:
-                _state_dict["is_counting"] = True
-                _state_dict["state"] = "DOWN"
+            with _STATE_LOCK:
+                _STATE["is_counting"] = True
+                _STATE["state"] = "DOWN"
             st.success("好，开始啦！")
     with c2:
         if st.button("暂停", use_container_width=True):
-            with _state_lock:
-                _state_dict["is_counting"] = False
+            with _STATE_LOCK:
+                _STATE["is_counting"] = False
             st.info("先休息一下～")
 
-    # ---------- 折叠面板：错误反馈区 ----------
+    # ---------- 错误反馈（折叠） ----------
     with st.expander("有错误？反馈以帮助我们改进"):
         st.caption("有时候我可能没认准你的动作，或者数错了次数。\n"
                    "下面的按钮帮你告诉我哪里数错了，我会变得更聪明。")
@@ -362,20 +361,20 @@ def render_camera_counter_page(user_type):
         f1, f2 = st.columns([1, 1])
         with f1:
             if st.button("刚才那次是误计，减掉", use_container_width=True):
-                with _state_lock:
-                    _state_dict["counter"] = max(0, _state_dict["counter"] - 1)
-                st.warning(f"好的，已经减掉 1 次。当前 {_state_dict['counter']} 次")
+                with _STATE_LOCK:
+                    _STATE["counter"] = max(0, _STATE["counter"] - 1)
+                    current = _STATE["counter"]
+                st.warning(f"好的，已经减掉 1 次。当前 {current} 次")
         with f2:
             if st.button("刚才那次我做了没算上，补加", use_container_width=True):
-                with _state_lock:
-                    _state_dict["counter"] += 1
-                st.success(f"好的，已经补加 1 次。当前 {_state_dict['counter']} 次")
+                with _STATE_LOCK:
+                    _STATE["counter"] += 1
+                    current = _STATE["counter"]
+                st.success(f"好的，已经补加 1 次。当前 {current} 次")
 
         if st.button("全部清零，重新开始", use_container_width=False):
-            with _state_lock:
-                _state_dict["counter"] = 0
-                _state_dict["state"] = "DOWN"
-                _state_dict["is_counting"] = False
+            with _STATE_LOCK:
+                _STATE["counter"] = 0
+                _STATE["state"] = "DOWN"
+                _STATE["is_counting"] = False
             st.success("已清零，准备好了就点开始吧")
-
-    # 技术说明已做成右上角 hover 问号 tooltip，不再单独占一个面板
