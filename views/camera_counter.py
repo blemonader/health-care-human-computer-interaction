@@ -290,12 +290,12 @@ def render_camera_counter_page(user_type):
               技术说明（管理员可见以下详情）：<br>
               • 视觉模型：MediaPipe Pose Lite，17 个身体关键点<br>
               • 计数原理：手腕显著高于肩膀记一次（自适应身高阈值）<br>
-              • 帧率优化：每 %d 帧跑一次 MediaPipe，骨架复用<br>
+              • 帧率优化：每 {frame_skip} 帧跑一次 MediaPipe，骨架复用<br>
               • 定格修复：callback 不碰 st.session_state，用 dict + Lock 同步
             </span>
           </span>
         </div>
-        """ % FRAME_SKIP, unsafe_allow_html=True)
+        """.replace("{frame_skip}", str(FRAME_SKIP)), unsafe_allow_html=True)
 
     st.markdown(
         "欢迎来健身！这里是你的视频健身小伴侣。\n"
