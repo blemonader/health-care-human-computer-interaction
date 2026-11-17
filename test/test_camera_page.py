@@ -1,10 +1,12 @@
 # -*- coding: utf-8 -*-
 """测试文件：用 Streamlit AppTest 无浏览器执行 camera_counter 页面。
 
-覆盖两点：
+覆盖三点：
   1) 页面渲染不抛异常，关键文案/按钮都在；
-  2) 状态跨 rerun 保持（模块级全局变量）——这是之前计数显示不出来的根因：
-     状态若定义在 render 函数内，每次 rerun 都会重置为 0。
+  2) 状态跨 rerun 保持（模块级全局变量）——状态若定义在 render 函数内，
+     每次 rerun 都会重置为 0，计数永远显示不出来；
+  3) 先开摄像头再点按钮不能卡死——旧版用 while ctx.state.playing 轮询，
+     脚本永不返回：按钮变灰、侧边栏无法切换、浏览器无法刷新。
 
 运行：python test/test_camera_page.py
 """
@@ -20,19 +22,23 @@ from streamlit.testing.v1 import AppTest
 # 包装脚本：直接渲染目标页面，避开 app.py 的身份选择流程。
 # webrtc_streamer 需要真实浏览器会话（Runtime._session_mgr），
 # AppTest 下用桩函数替换，只验证页面渲染与状态逻辑。
-_WRAPPER = """
+# playing 模拟浏览器里摄像头是否已经 START。
+_WRAPPER_TMPL = """
 import sys
 sys.path.insert(0, r"%s")
 import views.camera_counter as cc
 
 class _FakeCtx:
     class state:
-        playing = False
+        playing = %s
     video_processor = None
 
 cc.webrtc_streamer = lambda **kwargs: _FakeCtx()
 cc.render_camera_counter_page("学生")
-""" % _ROOT
+"""
+
+_WRAPPER = _WRAPPER_TMPL % (_ROOT, "False")
+_WRAPPER_PLAYING = _WRAPPER_TMPL % (_ROOT, "True")
 
 
 def _find_button(at, label):
@@ -97,11 +103,31 @@ def main():
     print("清零后 metrics:", metrics_after)
     reset_ok = metrics_after.get("已完成次数") == "0"
 
-    if render_ok and counter_ok and reset_ok:
-        print("[PASS] 渲染正常，且计数状态跨 rerun 保持")
+    # ---------- 回归：先开摄像头（playing=True）也不能卡死 ----------
+    # 旧版 while 轮询会让脚本永不返回，AppTest 直接超时/异常
+    at_playing = AppTest.from_string(_WRAPPER_PLAYING, default_timeout=60)
+    at_playing.run()
+
+    playing_ok = not at_playing.exception
+    if playing_ok:
+        # 脚本正常结束后，按钮必须还在且可点击
+        try:
+            _find_button(at_playing, "开始计数").click().run()
+            playing_ok = not at_playing.exception
+        except AssertionError as exc:
+            print("摄像头已开启时的按钮检查失败：", exc)
+            playing_ok = False
+
+    print("摄像头已开启时页面可交互:", playing_ok)
+
+    if render_ok and counter_ok and reset_ok and playing_ok:
+        print("[PASS] 渲染正常，计数状态跨 rerun 保持，摄像头先开不卡死")
         sys.exit(0)
 
-    print(f"[FAIL] render={render_ok} counter_persist={counter_ok} reset={reset_ok}")
+    print(
+        f"[FAIL] render={render_ok} counter_persist={counter_ok} "
+        f"reset={reset_ok} camera_first={playing_ok}"
+    )
     sys.exit(1)
 
 

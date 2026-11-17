@@ -76,6 +76,9 @@ _STATE_LOCK = Lock()
 _FRAME_COUNT = 0
 _LAST_RESULT = None
 
+# PoseLandmarker 单例（主线程初始化一次，worker 线程只读）
+_DETECTOR = None
+
 
 # ============================================================
 # 模型：下载 + 初始化（进程内只做一次）
@@ -88,11 +91,10 @@ def _ensure_pose_task():
 
 
 @st.cache_resource(show_spinner="正在准备视觉模型…")
-def _get_pose_detector():
-    """缓存 PoseLandmarker 实例。
+def _build_pose_detector():
+    """真正的模型初始化，全进程只执行一次。
 
-    用 cache_resource 而不是每次 new：初始化约 300ms，
-    每次 rerun 重建会让页面持续卡在“运行中”，按钮始终是灰的。
+    初始化约 300ms，每次 rerun 重建会让页面持续卡在“运行中”，按钮始终是灰的。
     """
     _ensure_pose_task()
     base_options = python.BaseOptions(model_asset_path=_TASK_LOCAL)
@@ -105,6 +107,19 @@ def _get_pose_detector():
         min_tracking_confidence=0.5,
     )
     return vision.PoseLandmarker.create_from_options(options)
+
+
+def _get_pose_detector():
+    """主线程调用：拿到进程内唯一实例，并缓存到模块级 _DETECTOR。
+
+    只允许在主线程（render 函数）里调用。worker 线程只读 _DETECTOR，
+    不碰任何 st.* API：没有 ScriptRunContext 的线程去访问 cache_resource
+    可能拿不到缓存而反复加载模型，终端会不停刷 model_load.cc 的警告。
+    """
+    global _DETECTOR
+    if _DETECTOR is None:
+        _DETECTOR = _build_pose_detector()
+    return _DETECTOR
 
 
 # ============================================================
@@ -175,8 +190,12 @@ def video_callback(frame):
     """每帧调用一次。只读写 _STATE + _STATE_LOCK，绝不碰 st.session_state。"""
     global _FRAME_COUNT, _LAST_RESULT
 
-    detector = _get_pose_detector()
     img = frame.to_ndarray(format="bgr24")
+
+    # 只读模块级实例。worker 线程里绝不能调 st.cache_resource 之类的 API。
+    detector = _DETECTOR
+    if detector is None:                 # 主线程还没准备好，先原样输出画面
+        return frame.from_ndarray(img, format="bgr24")
 
     # ---------- Frame skip ----------
     _FRAME_COUNT += 1
