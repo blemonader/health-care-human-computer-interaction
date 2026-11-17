@@ -17,17 +17,20 @@ st.set_page_config(page_title="快餐饮食与消化健康预测系统", layout=
 # ================== 全局背景渐变（简约柔和，方案 A + 轻微渐变） ==================
 st.markdown("""
 <style>
-.stApp {
-    background: linear-gradient(160deg, #f4f8f0 0%, #fafbf7 100%);
-    min-height: 100vh;
+/* 主背景：从浅草绿过渡到近白，斜向渐变。颜色差需足够大才看得出 */
+.stApp, [data-testid="stAppViewContainer"] {
+    background: linear-gradient(145deg, #e3efd6 0%, #f2f8ea 45%, #fdfefb 100%) !important;
+    background-attachment: fixed !important;
 }
-/* 侧边栏：比主背景稍深一点的米绿，让两边有层次 */
+/* 侧边栏：比主背景再深一档，形成层次 */
 section[data-testid="stSidebar"] > div:first-child {
-    background: linear-gradient(180deg, #eaf1e2 0%, #f1f5ea 100%) !important;
+    background: linear-gradient(180deg, #dfeacf 0%, #eef4e5 100%) !important;
 }
 /* 卡片容器加淡淡阴影，让纯白不那么飘 */
 div[data-testid="stVerticalBlockBorderWrapper"] {
     box-shadow: 0 1px 4px rgba(0,0,0,0.06) !important;
+    background: rgba(255,255,255,0.72) !important;
+    border-radius: 14px !important;
 }
 </style>
 """, unsafe_allow_html=True)
@@ -73,7 +76,8 @@ if st.session_state["identity"] is None:
     # 【新增】：使用左右分栏将标题和“管理员入口”按钮分列，实现右上角小按钮
     col_title, col_admin = st.columns([8, 2])
     with col_title:
-        st.title("欢迎使用快餐饮食与消化健康预测系统")
+        st.title("欢迎使用！")
+        st.write("这里是快餐饮食与消化健康预测系统。")
         st.write("请先选择您的身份，系统会根据身份调整提示和示例数据。")
         st.write("")
     with col_admin:
@@ -86,7 +90,7 @@ if st.session_state["identity"] is None:
     # 每个身份的配置：图片路径、emoji 兜底、标题、描述、身份值、按钮 key
     IDENTITIES = [
         {
-            "image": "assets/24471b97c3b68eb7b581dfad1a0ce8d7.png",
+            "image": "assets/cards/old.jpg",
             "emoji": "👴",
             "title": "老年",
             "desc": "查看健康评分和消化状态，界面简洁，提示清晰。示例数据会预填符合老年人常见特征的数值。",
@@ -94,7 +98,7 @@ if st.session_state["identity"] is None:
             "key": "btn_old",
         },
         {
-            "image": "assets/dd4be2046a66de617a2571658cd9b41d.jpeg",
+            "image": "assets/cards/middle.jpg",
             "emoji": "🧑",
             "title": "中年",
             "desc": "关注饮食、运动与健康的关联，查看详细指标。示例数据会预填符合中年人常见特征的数值。",
@@ -102,7 +106,7 @@ if st.session_state["identity"] is None:
             "key": "btn_middle",
         },
         {
-            "image": "assets/f2aaa4e14a6571afeee7ef7f30b7f108.png",
+            "image": "assets/cards/student.jpg",
             "emoji": "👩‍🎓",
             "title": "学生",
             "desc": "快速了解快餐和作息对消化健康的影响。示例数据会预填符合学生常见特征的数值。",
@@ -111,19 +115,17 @@ if st.session_state["identity"] is None:
         },
     ]
 
+    # 三张配图已预处理为统一 3:2（assets/cards/），在卡片里自然等高同宽
     cols = st.columns(3)
     for col, item in zip(cols, IDENTITIES):
         with col:
             with st.container(border=True):
                 # 优先用图片，找不到就用大号 emoji 兜底
                 if os.path.exists(item["image"]):
-                    # 用列把图片居中，并限制最大宽度
-                    img_col1, img_col2, img_col3 = st.columns([1, 2, 1])
-                    with img_col2:
-                        st.image(item["image"], width=200)
+                    st.image(item["image"], use_container_width=True)
                 else:
                     st.markdown(
-                        f"<div style='text-align:center; font-size:72px; line-height:1.2;'>{item['emoji']}</div>",
+                        f"<div style='text-align:center; font-size:72px; line-height:1.2; height:150px; display:flex; align-items:center; justify-content:center;'>{item['emoji']}</div>",
                         unsafe_allow_html=True,
                     )
                 st.markdown(
@@ -131,7 +133,7 @@ if st.session_state["identity"] is None:
                     unsafe_allow_html=True,
                 )
                 st.markdown(
-                    f"<p style='text-align:center; color:#33691e; min-height:70px;'>{item['desc']}</p>",
+                    f"<p style='text-align:center; color:#33691e; min-height:96px; line-height:1.55; font-size:15px;'>{item['desc']}</p>",
                     unsafe_allow_html=True,
                 )
                 if st.button(
