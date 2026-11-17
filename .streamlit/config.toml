@@ -1,0 +1,10 @@
+# Streamlit 全局主题配置（方案 A：浅色简约绿 + 轻微渐变）
+# 这个文件跟随项目一起提交，团队所有成员共享同一主题
+
+[theme]
+base = "light"
+primaryColor = "#2e7d32"
+backgroundColor = "#f7faf4"
+secondaryBackgroundColor = "#eef3e6"
+textColor = "#263238"
+font = "sans serif"

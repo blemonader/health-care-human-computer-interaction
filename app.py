@@ -14,6 +14,24 @@ from views.test import render_test_page
 
 st.set_page_config(page_title="快餐饮食与消化健康预测系统", layout="wide")
 
+# ================== 全局背景渐变（简约柔和，方案 A + 轻微渐变） ==================
+st.markdown("""
+<style>
+.stApp {
+    background: linear-gradient(160deg, #f4f8f0 0%, #fafbf7 100%);
+    min-height: 100vh;
+}
+/* 侧边栏：比主背景稍深一点的米绿，让两边有层次 */
+section[data-testid="stSidebar"] > div:first-child {
+    background: linear-gradient(180deg, #eaf1e2 0%, #f1f5ea 100%) !important;
+}
+/* 卡片容器加淡淡阴影，让纯白不那么飘 */
+div[data-testid="stVerticalBlockBorderWrapper"] {
+    box-shadow: 0 1px 4px rgba(0,0,0,0.06) !important;
+}
+</style>
+""", unsafe_allow_html=True)
+
 model_clf, model_reg, scaler, model_error = load_models()
 
 

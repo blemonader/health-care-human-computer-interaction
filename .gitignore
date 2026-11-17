@@ -2,7 +2,9 @@
 dataset/
 assets/
 __pycache__/
-.streamlit/
+# .streamlit/ 目录不整忽略，只忽略自动生成的 runtime.txt
+# （config.toml 是主题配置，需要跟随项目提交）
+.streamlit/runtime.txt
 views/__pycache__/
 archives/
 *.csv
