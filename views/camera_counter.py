@@ -240,18 +240,18 @@ def render_camera_counter_page(user_type):
         # ---------- overlay 大字（从 _state_dict 读） ----------
         h, w, _ = annotated.shape
 
-        cv2.rectangle(annotated, (0, 0), (280, 100), (0, 0, 0), -1)
+        cv2.rectangle(annotated, (0, 0), (320, 100), (0, 0, 0), -1)
         cv2.putText(
-            annotated, f"Count: {_state_dict['counter']}",
-            (15, 68), cv2.FONT_HERSHEY_SIMPLEX, 1.7,
+            annotated, f"已完成 {_state_dict['counter']} 次",
+            (15, 68), cv2.FONT_HERSHEY_SIMPLEX, 1.3,
             (0, 255, 255), 3, cv2.LINE_AA,
         )
 
         state_color = (0, 255, 0) if _state_dict["state"] == "DOWN" else (0, 0, 255)
-        state_text = "UP" if _state_dict["state"] == "UP" else "DOWN"
-        cv2.rectangle(annotated, (w - 160, 0), (w, 55), (0, 0, 0), -1)
-        cv2.putText(annotated, state_text, (w - 120, 38),
-                    cv2.FONT_HERSHEY_SIMPLEX, 1.5, state_color, 3, cv2.LINE_AA)
+        state_text = "抬手中" if _state_dict["state"] == "UP" else "准备下一次"
+        cv2.rectangle(annotated, (w - 220, 0), (w, 55), (0, 0, 0), -1)
+        cv2.putText(annotated, state_text, (w - 200, 38),
+                    cv2.FONT_HERSHEY_SIMPLEX, 1.1, state_color, 3, cv2.LINE_AA)
 
         if warning_text:
             cv2.rectangle(annotated, (0, h - 60), (w, h), (0, 0, 200), -1)
@@ -261,64 +261,51 @@ def render_camera_counter_page(user_type):
         return frame.from_ndarray(annotated, format="bgr24")
 
     # ============================================================
-    # Streamlit 界面
+    # Streamlit 界面（青年健身伴侣风格）
     # ============================================================
-    st.title("抬手动作计数助手")
-    st.caption(
-        "站在摄像头前，手从放下到举起一次记 1 次。"
-        "系统实时识别 17 个身体关键点判断手腕和肩膀的相对位置。"
-    )
+    # ---------- 标题 + 右上角问号 tooltip ----------
+    title_col, tip_col = st.columns([8, 1])
+    with title_col:
+        st.title("一起健身")
+    with tip_col:
+        st.markdown("""
+        <style>
+        .tip-wrap { display:flex; justify-content:flex-end; padding-top:18px; }
+        .tip-icon {
+          display:inline-block; width:22px; height:22px; border-radius:50%;
+          border:1.5px solid #90a4ae; color:#546e7a; text-align:center; line-height:20px;
+          font-size:14px; font-weight:700; cursor:help; position:relative; user-select:none;
+        }
+        .tip-icon .tip-body {
+          visibility:hidden; opacity:0; position:absolute; top:30px; right:0;
+          width:280px; padding:10px 12px; background:#263238; color:#fff;
+          font-size:12px; font-weight:400; line-height:1.5; border-radius:8px;
+          box-shadow:0 4px 12px rgba(0,0,0,.25); transition:opacity .15s ease; z-index:10;
+        }
+        .tip-icon:hover .tip-body { visibility:visible; opacity:1; }
+        </style>
+        <div class="tip-wrap">
+          <span class="tip-icon">?
+            <span class="tip-body">
+              技术说明（管理员可见以下详情）：<br>
+              • 视觉模型：MediaPipe Pose Lite，17 个身体关键点<br>
+              • 计数原理：手腕显著高于肩膀记一次（自适应身高阈值）<br>
+              • 帧率优化：每 %d 帧跑一次 MediaPipe，骨架复用<br>
+              • 定格修复：callback 不碰 st.session_state，用 dict + Lock 同步
+            </span>
+          </span>
+        </div>
+        """ % FRAME_SKIP, unsafe_allow_html=True)
 
-    st.markdown("**计数规则：**")
     st.markdown(
-        "- 手从放下（DOWN）到举起（UP）计 **1 次**\n"
-        "- 举起后保持不动不重复计数\n"
-        "- 放下后才能触发下一次\n"
-        "- 手腕必须显著高于肩膀（自适应身高阈值：肩-髋距离 × 30%）"
+        "欢迎来健身！这里是你的视频健身小伴侣。\n"
+        "每次你抬起手，我都会帮你记录下来～"
     )
 
-    st.divider()
-
-    # ---------- 控制按钮（操作 _state_dict） ----------
-    c1, c2, c3, c4 = st.columns([1, 1, 1, 1])
-    with c1:
-        if st.button("开始计数", type="primary", use_container_width=True):
-            with _state_lock:
-                _state_dict["is_counting"] = True
-                _state_dict["state"] = "DOWN"
-            st.success("开始计数！")
-    with c2:
-        if st.button("暂停", use_container_width=True):
-            with _state_lock:
-                _state_dict["is_counting"] = False
-            st.info("已暂停。")
-    with c3:
-        if st.button("撤销误计 (-1)", use_container_width=True):
-            with _state_lock:
-                _state_dict["counter"] = max(0, _state_dict["counter"] - 1)
-            st.warning(f"撤销 1 次，当前计数 {_state_dict['counter']}")
-    with c4:
-        if st.button("补记漏计 (+1)", use_container_width=True):
-            with _state_lock:
-                _state_dict["counter"] += 1
-            st.success(f"补记 1 次，当前计数 {_state_dict['counter']}")
-
-    if st.button("全部清零", use_container_width=False):
-        with _state_lock:
-            _state_dict["counter"] = 0
-            _state_dict["state"] = "DOWN"
-            _state_dict["is_counting"] = False
-        st.success("已清零。")
-
-    st.divider()
-
-    # ---------- 实时状态显示（st.empty() 容器 + 轮询刷新） ----------
+    # ---------- 视频画面（放在按钮上方，优先展示） ----------
     status_container = st.empty()
     warning_container = st.empty()
 
-    st.divider()
-
-    # ---------- 摄像头画面 ----------
     ctx = webrtc_streamer(
         key="camera_counter",
         video_frame_callback=video_callback,
@@ -332,7 +319,7 @@ def render_camera_counter_page(user_type):
         },
     )
 
-    # ---------- 轮询刷新：每 0.1 秒从 dict 读一次 ----------
+    # ---------- 轮询刷新：每 0.1 秒从 dict 读一次，更新 st.empty() 容器 ----------
     if ctx.state.playing:
         while ctx.state.playing:
             with _state_lock:
@@ -342,14 +329,14 @@ def render_camera_counter_page(user_type):
                 warnings = _state_dict["warnings"]
 
             with status_container.container():
-                sc1, sc2, sc3 = st.columns(3)
-                sc1.metric("当前计数", counter)
-                sc2.metric("计数中？", "是" if is_counting else "否")
-                sc3.metric("当前状态机", state)
+                col1, col2 = st.columns(2)
+                col1.metric("已完成次数", counter)
+                col2.metric("状态",
+                            "正在计数，抬抬手吧" if is_counting else "已暂停，点击开始继续")
 
             with warning_container.container():
                 if warnings:
-                    st.warning(f"⚠️ {warnings}")
+                    st.warning(f"调整一下位置，让我能看清你～{warnings}")
                 else:
                     st.empty()
 
@@ -357,25 +344,42 @@ def render_camera_counter_page(user_type):
 
     st.divider()
 
-    # ---------- 技术说明（管理员默认展开，普通用户默认折叠） ----------
-    default_expanded = (user_type == "管理员")
-    with st.expander("技术说明", expanded=default_expanded):
-        st.markdown(f"""
-**视觉模型**：MediaPipe Pose（Lite 版），17 个身体关键点，CPU 可跑。
+    # ---------- 控制按钮（简化：只留开始/暂停两个主按钮） ----------
+    c1, c2 = st.columns([1, 1])
+    with c1:
+        if st.button("开始计数", type="primary", use_container_width=True):
+            with _state_lock:
+                _state_dict["is_counting"] = True
+                _state_dict["state"] = "DOWN"
+            st.success("好，开始啦！")
+    with c2:
+        if st.button("暂停", use_container_width=True):
+            with _state_lock:
+                _state_dict["is_counting"] = False
+            st.info("先休息一下～")
 
-**定格修复（技术细节）**
-- 根因：`video_callback` 跑在独立 worker thread，直接读写 `st.session_state`
-  会触发 Streamlit Runtime 内部锁竞争，导致 WebRTC 管道卡死。
-- 修复：callback 里只读写普通 `dict` + `threading.Lock`，主线程轮询刷新 UI。
+    # ---------- 折叠面板：错误反馈区 ----------
+    with st.expander("有错误？反馈以帮助我们改进"):
+        st.caption("有时候我可能没认准你的动作，或者数错了次数。\n"
+                   "下面的按钮帮你告诉我哪里数错了，我会变得更聪明。")
 
-**Frame skip：每 {FRAME_SKIP} 帧只跑 1 次 MediaPipe**
-- Pose 模型 CPU 单帧约 60-80ms，跳过中间帧让回调平均 ~20ms
-- 骨架每 {FRAME_SKIP} 帧更新一次，视觉上连贯
+        f1, f2 = st.columns([1, 1])
+        with f1:
+            if st.button("刚才那次是误计，减掉", use_container_width=True):
+                with _state_lock:
+                    _state_dict["counter"] = max(0, _state_dict["counter"] - 1)
+                st.warning(f"好的，已经减掉 1 次。当前 {_state_dict['counter']} 次")
+        with f2:
+            if st.button("刚才那次我做了没算上，补加", use_container_width=True):
+                with _state_lock:
+                    _state_dict["counter"] += 1
+                st.success(f"好的，已经补加 1 次。当前 {_state_dict['counter']} 次")
 
-**状态机**
-```
-DOWN ──(检测到手举起)──▶ UP   counter += 1
-UP   ──(检测到手放下)──▶ DOWN  允许下一次
-保持状态不动 → 不触发计数
-```
-""")
+        if st.button("全部清零，重新开始", use_container_width=False):
+            with _state_lock:
+                _state_dict["counter"] = 0
+                _state_dict["state"] = "DOWN"
+                _state_dict["is_counting"] = False
+            st.success("已清零，准备好了就点开始吧")
+
+    # 技术说明已做成右上角 hover 问号 tooltip，不再单独占一个面板

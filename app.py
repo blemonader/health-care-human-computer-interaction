@@ -161,10 +161,15 @@ div[data-testid="stSidebar"] button {
 
 # 根据身份动态设定导航选项和默认页面
 if user_type == "管理员":
-    nav_options = ["模型判断", "模型审核", "抬手计数", "测试记录"]
+    nav_options = ["模型判断", "模型审核", "一起健身", "测试记录"]
     default_page = "模型判断"
+elif user_type == "学生":
+    # 一起健身面向青年群体（学生）开放
+    nav_options = ["使用指南", "预测页面", "模型判断", "一起健身", "用户反馈"]
+    default_page = "使用指南"
 else:
-    nav_options = ["使用指南", "预测页面", "模型判断", "抬手计数", "用户反馈"]
+    # 老年 / 中年 等非青年群体看不到一起健身入口
+    nav_options = ["使用指南", "预测页面", "模型判断", "用户反馈"]
     default_page = "使用指南"
 
 # 如果当前选中的页面不在权限范围内（例如管理员点开了预测，或普通用户点开了审核），重置为默认页面
@@ -194,7 +199,7 @@ elif page == "模型判断":
     render_model_judgment_page(user_type, model_clf, model_reg, scaler, model_error)
 elif page == "模型审核":
     render_audit_page()
-elif page == "抬手计数":
+elif page == "一起健身":
     render_camera_counter_page(user_type)
 elif page == "用户反馈":
     render_feedback_page()
